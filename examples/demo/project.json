@@ -1,0 +1,9 @@
+{
+  "title": "Demo Short",
+  "script": "Did you know that Kyrgyzstan is home to Issyk-Kul, one of the largest mountain lakes in the world? It never freezes, even in winter.",
+  "voiceover": "voice.mp3",
+  "images_dir": ".",
+  "music": null,
+  "words_per_line": 4,
+  "output": "../../output/demo_short.mp4"
+}
