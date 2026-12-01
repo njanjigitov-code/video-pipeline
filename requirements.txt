@@ -1,0 +1,2 @@
+# Внешних Python-зависимостей нет — нужен только FFmpeg в PATH.
+# https://ffmpeg.org/download.html
