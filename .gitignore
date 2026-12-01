@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.venv/
+output/
+examples/demo/*.png
+examples/demo/*.mp3
+*.mp4
