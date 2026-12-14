@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""
+Быстрая озвучка кыргызского текста через ElevenLabs.
+Использование:
+  export ELEVENLABS_API_KEY="sk-..."
+  python ozvuchit.py
+  python ozvuchit.py --text "Салам алейкум" --output salam.mp3
+  python ozvuchit.py --file text.txt --voice-id pFZP5JQG7iQjIQuC4Bku
+"""
+
+import argparse
+from pathlib import Path
+from shorts_builder.tts_elevenlabs import synthesize, list_voices
+
+# Текст из запроса пользователя
+DEFAULT_TEXT = """Туура айтасың. Кечирип кой — сен чаттагы «Адал инвестиция» курсу боюнча бардык сабактарды, түшүндүрмөлөрдү, мисалдарды, эсептөөлөрдү, таблицаларды жана практикалык тапшырмаларды бир да маанилүү бөлүгүн калтырбай PDF кылып бер деп сурагансың. Мен болсо мурунку файлда маалыматтарды кыскартып, жыйнак кылып салгам. Бул сенин өтүнүчүңө туура келген жок.
+Эми туура вариантын даярдоо керек: баштапкы курстун кеңири мазмунун, анын ичинде исламдык сатуу боюнча кошумча сабактарды жана £1,000 баштапкы капитал + айына £300 инвестиция + жеке бизнес аркылуу £100,000 максатына жетүү жол картасын да камтыган толук окуу китеби."""
+
+# Рекомендуемые голоса для кыргызского/тюркских языков (multilingual_v2)
+RECOMMENDED_VOICES = {
+    "Rachel (женский, мягкий)": "21m00Tcm4TlvDq8ikWAM",
+    "Adam (мужской, глубокий)": "pNInz6obpgDQGcFmaJgB",
+    "Antoni (мужской, теплый)": "ErXwobaYiN019PkySvjV",
+    "Lily (женский, молодой)": "pFZP5JQG7iQjIQuC4Bku",
+    "Daniel (мужской, британский)": "onwK4e9ZLuTAKqWW03F9",
+}
+
+def main():
+    parser = argparse.ArgumentParser(description="Озвучка текста через ElevenLabs")
+    parser.add_argument("--text", type=str, default=None, help="текст для озвучки")
+    parser.add_argument("--file", type=Path, default=None, help="путь к .txt файлу")
+    parser.add_argument("--output", type=Path, default=Path("output_kyrgyz.mp3"))
+    parser.add_argument("--voice-id", default="21m00Tcm4TlvDq8ikWAM", help="ID голоса")
+    parser.add_argument("--model", default="eleven_multilingual_v2")
+    parser.add_argument("--api-key", default=None)
+    parser.add_argument("--list-voices", action="store_true", help="показать все голоса")
+    args = parser.parse_args()
+
+    if args.list_voices:
+        voices = list_voices(args.api_key)
+        print(f"Найдено {len(voices)} голосов:\n")
+        for v in voices:
+            print(f"  {v['voice_id']}  | {v['name']:20} | {v.get('category','')} | labels: {v.get('labels',{})}")
+        return
+
+    if args.file:
+        text = args.file.read_text(encoding="utf-8")
+    elif args.text:
+        text = args.text
+    else:
+        text = DEFAULT_TEXT
+
+    print(f"Текст: {len(text)} символов")
+    print(f"Голос: {args.voice_id}")
+    print(f"Модель: {args.model}")
+    print("Озвучиваю...\n")
+
+    synthesize(
+        text=text,
+        out_path=args.output,
+        voice_id=args.voice_id,
+        model_id=args.model,
+        api_key=args.api_key,
+    )
+    print(f"\nГотово! Файл: {args.output}")
+    print(f"Теперь можно собрать видео: python -m shorts_builder build examples/kyrgyz_adal_invest/project.json")
+
+if __name__ == "__main__":
+    main()

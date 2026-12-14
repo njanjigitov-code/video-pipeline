@@ -17,7 +17,7 @@ IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp"}
 class ProjectConfig:
     title: str
     script: str
-    voiceover: str
+    voiceover: str | None = None
     images: list[str] = field(default_factory=list)
     images_dir: str | None = None
     music: str | None = None
@@ -28,6 +28,8 @@ class ProjectConfig:
     words_per_line: int = 4
     font_size: int = 16
     output: str = "output.mp4"
+    # ElevenLabs TTS
+    tts: dict | None = None  # {voice_id, model_id, api_key, stability, similarity_boost, style, speed}
 
     @classmethod
     def load(cls, path: Path) -> "ProjectConfig":
@@ -76,7 +78,27 @@ def build(config_path: Path) -> Path:
     base = config_path.parent.resolve()
     cfg = ProjectConfig.load(config_path)
 
-    voice = _resolve(base, cfg.voiceover)
+    # Авто-озвучка через ElevenLabs если voiceover не указан, но есть tts или script
+    voice = _resolve(base, cfg.voiceover) if cfg.voiceover else None
+    if voice is None or not voice.exists():
+        if cfg.tts is not None or cfg.script:
+            from .tts_elevenlabs import synthesize as tts_synthesize
+            print("🎙️  Генерирую озвучку через ElevenLabs...")
+            tts_cfg = cfg.tts or {}
+            auto_voice = base / "_auto_voiceover.mp3"
+            voice = tts_synthesize(
+                text=cfg.script,
+                out_path=auto_voice,
+                voice_id=tts_cfg.get("voice_id", "21m00Tcm4TlvDq8ikWAM"),
+                model_id=tts_cfg.get("model_id", "eleven_multilingual_v2"),
+                api_key=tts_cfg.get("api_key"),
+                stability=tts_cfg.get("stability", 0.5),
+                similarity_boost=tts_cfg.get("similarity_boost", 0.75),
+                style=tts_cfg.get("style", 0.0),
+                speed=tts_cfg.get("speed", 1.0),
+            )
+        else:
+            raise FileNotFoundError(f"Не найден voiceover: {cfg.voiceover} и нет tts конфига")
     music = _resolve(base, cfg.music)
     out = _resolve(base, cfg.output)
     images = collect_images(cfg, base)

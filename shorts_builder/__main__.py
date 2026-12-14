@@ -14,14 +14,52 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="shorts_builder",
                                      description="Сборка вертикальных Shorts из картинок и озвучки")
     sub = parser.add_subparsers(dest="command", required=True)
+
     b = sub.add_parser("build", help="собрать видео по project.json")
     b.add_argument("config", type=Path)
+
+    t = sub.add_parser("tts", help="озвучить текст через ElevenLabs")
+    t.add_argument("text", help="текст для озвучки (или путь к .txt файлу с префиксом @)")
+    t.add_argument("-o", "--output", type=Path, default=Path("voiceover.mp3"), help="выходной mp3 файл")
+    t.add_argument("--voice-id", default="21m00Tcm4TlvDq8ikWAM", help="ID голоса ElevenLabs")
+    t.add_argument("--model", default="eleven_multilingual_v2", help="модель (eleven_multilingual_v2 для кыргызского)")
+    t.add_argument("--api-key", default=None, help="ElevenLabs API ключ (или env ELEVENLABS_API_KEY)")
+    t.add_argument("--stability", type=float, default=0.5)
+    t.add_argument("--similarity", type=float, default=0.75)
+    t.add_argument("--style", type=float, default=0.0)
+    t.add_argument("--speed", type=float, default=1.0)
+
+    v = sub.add_parser("voices", help="список голосов ElevenLabs")
+    v.add_argument("--api-key", default=None)
+
     args = parser.parse_args(argv)
 
     try:
         if args.command == "build":
             build(args.config)
-    except (FFmpegError, FileNotFoundError, ValueError) as e:
+        elif args.command == "tts":
+            from .tts_elevenlabs import synthesize
+            text = args.text
+            # Если текст начинается с @ — читаем из файла
+            if text.startswith("@"):
+                text = Path(text[1:]).read_text(encoding="utf-8")
+            synthesize(
+                text=text,
+                out_path=args.output,
+                voice_id=args.voice_id,
+                model_id=args.model,
+                api_key=args.api_key,
+                stability=args.stability,
+                similarity_boost=args.similarity,
+                style=args.style,
+                speed=args.speed,
+            )
+        elif args.command == "voices":
+            from .tts_elevenlabs import list_voices
+            voices = list_voices(args.api_key)
+            for vo in voices:
+                print(f"{vo['voice_id']}  {vo['name']}  ({vo.get('category','')})")
+    except (FFmpegError, FileNotFoundError, ValueError, RuntimeError) as e:
         print(f"Ошибка: {e}", file=sys.stderr)
         return 1
     return 0
