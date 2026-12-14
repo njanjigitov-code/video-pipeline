@@ -1,2 +1,2 @@
-# Внешних Python-зависимостей нет — нужен только FFmpeg в PATH.
-# https://ffmpeg.org/download.html
+edge-tts>=7.0
+gTTS>=2.5
