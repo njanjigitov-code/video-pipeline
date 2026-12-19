@@ -17,6 +17,7 @@ from tools.voice import speak
 from tools.ears import listen
 from tools.voiceover import make_voiceover, TOOL as VOICEOVER_TOOL
 from tools.keyboard_tools import type_text, press_keys, TOOLS as KEYBOARD_TOOLS
+from tools.screen import analyze_screen, click_mouse, move_mouse, TOOLS as SCREEN_TOOLS
 
 load_dotenv()
 console = Console()
@@ -115,7 +116,6 @@ TOOLS = [
     # Базовые
     {"name": "get_system_info", "description": "Информация о ПК", "input_schema": {"type": "object", "properties": {}, "required": []}},
     {"name": "open_website", "description": "Открыть сайт", "input_schema": {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]}},
-    {"name": "analyze_screen", "description": "Посмотреть на экран", "input_schema": {"type": "object", "properties": {}, "required": []}},
 
     # Файлы
     {"name": "read_file", "description": "Прочитать файл", "input_schema": {"type": "object", "properties": {"filename": {"type": "string"}}, "required": ["filename"]}},
@@ -123,7 +123,6 @@ TOOLS = [
 
     # Мышь и экран
     {"name": "get_screen_size", "description": "Разрешение экрана", "input_schema": {"type": "object", "properties": {}, "required": []}},
-    {"name": "click_mouse", "description": "Клик мышью", "input_schema": {"type": "object", "properties": {"x": {"type": "integer"}, "y": {"type": "integer"}}, "required": ["x", "y"]}},
     {"name": "scroll_mouse", "description": "Прокрутка", "input_schema": {"type": "object", "properties": {"clicks": {"type": "integer"}}, "required": ["clicks"]}},
 
     # Система
@@ -139,6 +138,9 @@ TOOLS = [
 
     # Клавиатура: печать текста и нажатие клавиш
     *KEYBOARD_TOOLS,
+
+    # Экран и мышь: точные клики по скриншоту с сеткой
+    *SCREEN_TOOLS,
 ]
 
 TOOL_FUNCTIONS = {
@@ -157,6 +159,7 @@ TOOL_FUNCTIONS = {
     "make_voiceover": make_voiceover,
     "type_text": type_text,
     "press_keys": press_keys,
+    "move_mouse": move_mouse,
 }
 
 def cli() -> None:
