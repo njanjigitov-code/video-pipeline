@@ -15,6 +15,7 @@ import sounddevice as sd
 LANGUAGE = "ru-RU"
 MODEL_PATH = r"E:\JARVIS\vosk-model-small-ru-0.22"
 SAMPLE_RATE = 16000
+MIC_DEVICE = None          # номер микрофона из proverka_mikrofona.bat (None — микрофон Windows по умолчанию)
 BLOCK = 1600              # 0,1 секунды звука
 SILENCE_END = 1.0         # сколько секунд тишины = конец фразы
 MAX_PHRASE = 20           # максимальная длина фразы, секунд
@@ -46,13 +47,14 @@ def _level(chunk: bytes) -> float:
     samples = array("h", chunk)
     if not samples:
         return 0.0
-    return math.sqrt(sum(s * s for s in samples) / len(samples))
+    mean = sum(samples) / len(samples)          # убираем постоянный сдвиг (гул/смещение)
+    return math.sqrt(sum((s - mean) ** 2 for s in samples) / len(samples))
 
 
 def _record_energy(timeout):
     """Запасной способ: фраза по громкости. Возвращает байты звука (16 кГц, 16 бит) или b''."""
     with sd.RawInputStream(samplerate=SAMPLE_RATE, blocksize=BLOCK, dtype="int16",
-                           channels=1, callback=_callback):
+                           channels=1, callback=_callback, device=MIC_DEVICE):
         # полсекунды слушаем фоновый шум, чтобы понять, что считать тишиной
         levels = sorted(_level(q.get()) for _ in range(5))
         noise = levels[len(levels) // 2]        # медиана: случайный стук не завышает порог
@@ -100,7 +102,7 @@ def _record_vosk(timeout):
     а не просто громкость. Возвращает (звук, текст Vosk)."""
     rec = vosk.KaldiRecognizer(_get_vosk(), SAMPLE_RATE)
     with sd.RawInputStream(samplerate=SAMPLE_RATE, blocksize=BLOCK, dtype="int16",
-                           channels=1, callback=_callback):
+                           channels=1, callback=_callback, device=MIC_DEVICE):
         print("\n[Слушаю... Говорите]")
         start = time.time()
         pre, audio, talking = [], [], False
@@ -136,7 +138,8 @@ def _record(timeout):
     if not _mic_shown:
         _mic_shown = True
         try:
-            print(f"[Микрофон: {sd.query_devices(kind='input')['name']}]")
+            info = sd.query_devices(MIC_DEVICE, "input")
+            print(f"[Микрофон: {info['name']}]")
         except Exception:
             pass
     try:
