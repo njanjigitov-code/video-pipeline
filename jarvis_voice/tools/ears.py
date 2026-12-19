@@ -8,7 +8,7 @@ from array import array
 import sounddevice as sd
 
 # Слух Джарвиса.
-# 1) Записываем фразу с микрофона (сами понимаем, где вы начали и закончили говорить).
+# 1) Записываем фразу: где вы начали и закончили говорить, определяет Vosk (не путает речь с шумом).
 # 2) Распознаём бесплатным Google — точно, но нужен интернет.
 # 3) Нет интернета — распознаём офлайн моделью Vosk (хуже, но без интернета).
 
@@ -49,18 +49,8 @@ def _level(chunk: bytes) -> float:
     return math.sqrt(sum(s * s for s in samples) / len(samples))
 
 
-def _record(timeout):
-    """Записывает одну фразу. Возвращает байты звука (16 кГц, 16 бит) или b''."""
-    global _mic_shown
-    while not q.empty():
-        q.get_nowait()
-    if not _mic_shown:
-        _mic_shown = True
-        try:
-            print(f"[Микрофон: {sd.query_devices(kind='input')['name']}]")
-        except Exception:
-            pass
-
+def _record_energy(timeout):
+    """Запасной способ: фраза по громкости. Возвращает байты звука (16 кГц, 16 бит) или b''."""
     with sd.RawInputStream(samplerate=SAMPLE_RATE, blocksize=BLOCK, dtype="int16",
                            channels=1, callback=_callback):
         # полсекунды слушаем фоновый шум, чтобы понять, что считать тишиной
@@ -96,6 +86,66 @@ def _record(timeout):
                 return b"".join(speech)
 
 
+def _get_vosk():
+    global _vosk_model
+    if vosk is None:
+        raise RuntimeError("Vosk не установлен")
+    if _vosk_model is None:
+        _vosk_model = vosk.Model(MODEL_PATH)
+    return _vosk_model
+
+
+def _record_vosk(timeout):
+    """Начало и конец фразы определяет Vosk — он отличает речь от шума,
+    а не просто громкость. Возвращает (звук, текст Vosk)."""
+    rec = vosk.KaldiRecognizer(_get_vosk(), SAMPLE_RATE)
+    with sd.RawInputStream(samplerate=SAMPLE_RATE, blocksize=BLOCK, dtype="int16",
+                           channels=1, callback=_callback):
+        print("\n[Слушаю... Говорите]")
+        start = time.time()
+        pre, audio, talking = [], [], False
+        while True:
+            chunk = q.get()
+            if SHOW_LEVEL:
+                state = "РЕЧЬ" if talking else "тишина"
+                print(f"  громкость {int(_level(chunk)):5d}  [{state}]   ", end="\r")
+            done = rec.AcceptWaveform(chunk)
+            if talking:
+                audio.append(chunk)
+                if done or len(audio) * 0.1 >= MAX_PHRASE:
+                    text = json.loads(rec.Result() if done else rec.FinalResult()).get("text", "").strip()
+                    if SHOW_LEVEL:
+                        print(" " * 60, end="\r")
+                    print("[Распознаю...]")
+                    return b"".join(audio), text
+                continue
+            pre = (pre + [chunk])[-8:]            # не теряем начало первого слова
+            if done:
+                json.loads(rec.Result())           # был только шум — сбрасываем
+            elif json.loads(rec.PartialResult()).get("partial", "").strip():
+                talking, audio = True, list(pre)
+            if timeout and not talking and time.time() - start > timeout:
+                return b"", ""
+
+
+def _record(timeout):
+    """Записывает одну фразу. Возвращает (звук, текст Vosk или '')."""
+    while not q.empty():
+        q.get_nowait()
+    global _mic_shown
+    if not _mic_shown:
+        _mic_shown = True
+        try:
+            print(f"[Микрофон: {sd.query_devices(kind='input')['name']}]")
+        except Exception:
+            pass
+    try:
+        return _record_vosk(timeout)
+    except Exception as e:
+        print(f"[Vosk недоступен ({str(e)[:60]}), слушаю по громкости]")
+        return _record_energy(timeout), ""
+
+
 def _google(audio: bytes) -> str:
     if sr is None:
         raise RuntimeError("SpeechRecognition не установлен")
@@ -107,12 +157,7 @@ def _google(audio: bytes) -> str:
 
 
 def _vosk(audio: bytes) -> str:
-    global _vosk_model
-    if vosk is None:
-        raise RuntimeError("Vosk не установлен")
-    if _vosk_model is None:
-        _vosk_model = vosk.Model(MODEL_PATH)
-    rec = vosk.KaldiRecognizer(_vosk_model, SAMPLE_RATE)
+    rec = vosk.KaldiRecognizer(_get_vosk(), SAMPLE_RATE)
     rec.AcceptWaveform(audio)
     return json.loads(rec.FinalResult()).get("text", "").strip()
 
@@ -123,7 +168,7 @@ def listen(timeout: float | None = None) -> str:
     timeout — сколько секунд ждать начала речи (None — ждать сколько угодно).
     """
     try:
-        audio = _record(timeout)
+        audio, vosk_text = _record(timeout)
     except KeyboardInterrupt:
         return ""
     except Exception as e:
@@ -139,7 +184,9 @@ def listen(timeout: float | None = None) -> str:
             print("[Не разобрал слов, повторите]")
         return text
     except Exception as e:
-        print(f"[Google недоступен ({e}), распознаю офлайн]")
+        print(f"[Google недоступен ({str(e)[:60]}), распознаю офлайн]")
+    if vosk_text:
+        return vosk_text
     try:
         return _vosk(audio)
     except Exception as e:
