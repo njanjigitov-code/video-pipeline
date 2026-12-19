@@ -19,6 +19,7 @@ BLOCK = 1600              # 0,1 секунды звука
 SILENCE_END = 1.0         # сколько секунд тишины = конец фразы
 MAX_PHRASE = 20           # максимальная длина фразы, секунд
 MIN_LEVEL = 120           # минимальная громкость речи (чем меньше, тем чувствительнее)
+SENSITIVITY = 1.5         # во сколько раз речь громче фона (меньше — чувствительнее)
 SHOW_LEVEL = True         # показывать громкость микрофона (False — скрыть)
 
 try:
@@ -63,8 +64,9 @@ def _record(timeout):
     with sd.RawInputStream(samplerate=SAMPLE_RATE, blocksize=BLOCK, dtype="int16",
                            channels=1, callback=_callback):
         # полсекунды слушаем фоновый шум, чтобы понять, что считать тишиной
-        noise = [_level(q.get()) for _ in range(5)]
-        threshold = max(MIN_LEVEL, (sum(noise) / len(noise)) * 2.0)
+        levels = sorted(_level(q.get()) for _ in range(5))
+        noise = levels[len(levels) // 2]        # медиана: случайный стук не завышает порог
+        threshold = max(MIN_LEVEL, noise * SENSITIVITY)
 
         print("\n[Слушаю... Говорите]")
         start = time.time()
@@ -77,6 +79,9 @@ def _record(timeout):
                 print(f"  громкость {int(lvl):5d} (порог {int(threshold)}) {bar:<40}", end="\r")
             if not talking:
                 pre = (pre + [chunk])[-3:]          # не теряем начало первого слова
+                if lvl <= threshold:                # фон медленно подстраивается под шум
+                    noise = noise * 0.95 + lvl * 0.05
+                    threshold = max(MIN_LEVEL, noise * SENSITIVITY)
                 if lvl > threshold:
                     talking, speech = True, list(pre)
                 elif timeout and time.time() - start > timeout:

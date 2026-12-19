@@ -11,7 +11,7 @@ import threading
 #   google — Google TTS, один женский голос, просто и надёжно
 # Обоим нужен интернет. Без интернета говорит встроенный голос Windows.
 
-ENGINE = "edge"                  # "edge" или "google"
+ENGINE = "google"                # "google" или "edge" (Microsoft сейчас отвечает 403)
 VOICE = "ru-RU-SvetlanaNeural"   # голос edge. Мужской: "ru-RU-DmitryNeural"
 RATE = "+10%"                    # скорость edge: "-20%" медленнее, "+25%" быстрее
 PITCH = "+0Hz"                   # высота edge: "-10Hz" ниже, "+10Hz" выше
@@ -84,7 +84,7 @@ def save_audio(text: str, path: str, engine: str = ENGINE, voice: str = "") -> s
         except Exception as e:
             errors.append(f"{eng}: {e}")
             if eng == order[0]:
-                print(f"[Голос {eng} не сработал ({e}), пробую другой]")
+                print(f"[Голос {eng} не сработал ({str(e)[:60]}), пробую другой]")
     raise RuntimeError("; ".join(errors))
 
 
