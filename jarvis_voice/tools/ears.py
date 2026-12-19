@@ -16,7 +16,12 @@ LANGUAGE = "ru-RU"
 MODEL_PATH = r"E:\JARVIS\vosk-model-small-ru-0.22"
 SAMPLE_RATE = 16000
 MIC_DEVICE = None          # номер микрофона из proverka_mikrofona.bat (None — микрофон Windows по умолчанию)
-PUSH_TO_TALK = False       # False — слушает сам; True — «нажал Enter и говори, Enter — закончить»
+LISTEN_MODE = "google"     # "google" — слушает сам, речь находит Google (лучше всего для шумного микрофона)
+                          # "push"   — нажал Enter, говоришь, снова Enter
+                          # "vosk"   — слушает сам, речь находит Vosk (для чистого микрофона)
+WINDOW = 3.0              # режим google: длина куска, который проверяется на речь, секунд
+TAIL = 1.5                # режим google: кусок тишины, после которого фраза считается законченной
+PUSH_TO_TALK = LISTEN_MODE == "push"
 BLOCK = 1600              # 0,1 секунды звука
 SILENCE_END = 1.0         # сколько секунд тишины = конец фразы
 MAX_PHRASE = 20           # максимальная длина фразы, секунд
@@ -154,6 +159,43 @@ def _record_push(timeout):
     return b"".join(audio), ""
 
 
+def _collect(seconds: float) -> bytes:
+    need = int(seconds * SAMPLE_RATE) * 2
+    chunks, got = [], 0
+    while got < need:
+        c = q.get()
+        chunks.append(c)
+        got += len(c)
+    return b"".join(chunks)
+
+
+def _listen_google_auto(timeout):
+    """Слушает сам: каждые WINDOW секунд проверяет у Google, есть ли речь.
+    Нашёл слова — дослушивает до паузы и распознаёт фразу целиком."""
+    with sd.RawInputStream(samplerate=SAMPLE_RATE, blocksize=BLOCK, dtype="int16",
+                           channels=1, callback=_callback, device=MIC_DEVICE):
+        print("\n[Слушаю... Говорите]")
+        start, prev = time.time(), b""
+        while True:
+            if timeout and time.time() - start > timeout:
+                return ""
+            window = _collect(WINDOW)
+            clip = prev + window
+            first = _google(clip)
+            if not first:
+                prev = window[-int(0.8 * SAMPLE_RATE) * 2:]   # хвост — чтобы не обрезать начало слова
+                continue
+            print("[Слышу вас...]")
+            audio = clip
+            while len(audio) / (SAMPLE_RATE * 2) < MAX_PHRASE:
+                tail = _collect(TAIL)
+                audio += tail
+                if not _google(tail):
+                    break
+            print("[Распознаю...]")
+            return _google(audio) or first
+
+
 def _record(timeout):
     """Записывает одну фразу. Возвращает (звук, текст Vosk или '')."""
     while not q.empty():
@@ -196,6 +238,30 @@ def listen(timeout: float | None = None) -> str:
 
     timeout — сколько секунд ждать начала речи (None — ждать сколько угодно).
     """
+    if LISTEN_MODE == "google":
+        global _mic_shown
+        while not q.empty():
+            q.get_nowait()
+        if not _mic_shown:
+            _mic_shown = True
+            try:
+                print(f"[Микрофон: {sd.query_devices(MIC_DEVICE, 'input')['name']}]")
+            except Exception:
+                pass
+        try:
+            return _listen_google_auto(timeout)
+        except KeyboardInterrupt:
+            return ""
+        except Exception as e:
+            print(f"[Google недоступен ({str(e)[:60]}). Пока без интернета: Enter — говорить]")
+            # без интернета — режим «нажал и говори» + офлайн Vosk
+            try:
+                audio, _ = _record_push(timeout)
+                return _vosk(audio) if audio else ""
+            except Exception as e2:
+                print(f"[Ошибка: {e2}]")
+                return ""
+
     try:
         audio, vosk_text = _record(timeout)
     except KeyboardInterrupt:
