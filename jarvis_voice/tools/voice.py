@@ -118,8 +118,12 @@ def _speak_online(text: str) -> bool:
     fd, path = tempfile.mkstemp(suffix=".mp3", prefix="jarvis_")
     os.close(fd)
     try:
-        save_audio(text, path)
-        return _powershell(_PS_PLAY, JARVIS_MP3=path) == 0
+        engine = save_audio(text, path)
+        code = _powershell(_PS_PLAY, JARVIS_MP3=path)
+        if code != 0:
+            print(f"[Голос {engine} готов, но Windows Media Player не проиграл его (код {code}). "
+                  f"Говорю голосом Windows]")
+        return code == 0
     except Exception as e:
         print(f"[Онлайн-голос недоступен ({e}), говорю голосом Windows]")
         return False
@@ -131,7 +135,9 @@ def _speak_online(text: str) -> bool:
 
 
 def _speak_windows(text: str) -> None:
-    _powershell(_PS_SAPI, JARVIS_SAY=text, JARVIS_RATE=str(FALLBACK_RATE))
+    code = _powershell(_PS_SAPI, JARVIS_SAY=text, JARVIS_RATE=str(FALLBACK_RATE))
+    if code != 0:
+        print(f"[Голос Windows тоже не сработал (код {code})]")
 
 
 def _run(text: str) -> None:

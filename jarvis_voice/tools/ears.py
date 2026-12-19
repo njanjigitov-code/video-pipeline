@@ -1,76 +1,130 @@
 import json
+import math
 import queue
 import sys
 import time
+from array import array
 
 import sounddevice as sd
-import vosk
 
-# Распознавание речи без интернета (Vosk). Модель лежит в E:\JARVIS\
+# Слух Джарвиса.
+# 1) Записываем фразу с микрофона (сами понимаем, где вы начали и закончили говорить).
+# 2) Распознаём бесплатным Google — точно, но нужен интернет.
+# 3) Нет интернета — распознаём офлайн моделью Vosk (хуже, но без интернета).
+
+LANGUAGE = "ru-RU"
 MODEL_PATH = r"E:\JARVIS\vosk-model-small-ru-0.22"
+SAMPLE_RATE = 16000
+BLOCK = 1600              # 0,1 секунды звука
+SILENCE_END = 1.0         # сколько секунд тишины = конец фразы
+MAX_PHRASE = 20           # максимальная длина фразы, секунд
+MIN_LEVEL = 300           # минимальная громкость речи (чем меньше, тем чувствительнее)
+SHOW_LEVEL = False        # True — показывать громкость микрофона (для настройки)
 
-vosk.SetLogLevel(-1)  # убрать служебный мусор Vosk из окна
+try:
+    import speech_recognition as sr
+except ImportError:
+    sr = None
+
+try:
+    import vosk
+    vosk.SetLogLevel(-1)
+except ImportError:
+    vosk = None
 
 q = queue.Queue()
-_model = None
-
-
-def _get_model():
-    # Модель загружается один раз, а не при каждой фразе
-    global _model
-    if _model is None:
-        _model = vosk.Model(MODEL_PATH)
-    return _model
+_vosk_model = None
 
 
 def _callback(indata, frames, time_info, status):
-    if status:
-        print(status, file=sys.stderr)
     q.put(bytes(indata))
 
 
-def listen(timeout: float | None = None) -> str:
-    """Слушает микрофон и возвращает одну распознанную фразу.
+def _level(chunk: bytes) -> float:
+    samples = array("h", chunk)
+    if not samples:
+        return 0.0
+    return math.sqrt(sum(s * s for s in samples) / len(samples))
 
-    timeout — сколько секунд ждать (None — ждать сколько угодно).
-    При ошибке пишет её в окно и возвращает пустую строку.
-    """
-    try:
-        model = _get_model()
-    except Exception as e:
-        print(f"[Ошибка загрузки модели Vosk: {e}. Проверьте путь: {MODEL_PATH}]")
-        return ""
 
-    try:
-        samplerate = int(sd.query_devices(None, "input")["default_samplerate"])
-    except Exception as e:
-        print(f"[Микрофон не найден: {e}]")
-        return ""
-
-    rec = vosk.KaldiRecognizer(model, samplerate)
-
-    # выбрасываем старый звук, оставшийся с прошлого раза
+def _record(timeout):
+    """Записывает одну фразу. Возвращает байты звука (16 кГц, 16 бит) или b''."""
     while not q.empty():
         q.get_nowait()
 
-    print("\n[Слушаю... Говорите]")
-    start = time.time()
+    with sd.RawInputStream(samplerate=SAMPLE_RATE, blocksize=BLOCK, dtype="int16",
+                           channels=1, callback=_callback):
+        # полсекунды слушаем фоновый шум, чтобы понять, что считать тишиной
+        noise = [_level(q.get()) for _ in range(5)]
+        threshold = max(MIN_LEVEL, (sum(noise) / len(noise)) * 2.5)
+
+        print("\n[Слушаю... Говорите]")
+        start = time.time()
+        speech, pre, silent, talking = [], [], 0.0, False
+        while True:
+            chunk = q.get()
+            lvl = _level(chunk)
+            if SHOW_LEVEL:
+                print(f"  громкость {int(lvl):5d} / порог {int(threshold)}", end="\r")
+            if not talking:
+                pre = (pre + [chunk])[-3:]          # не теряем начало первого слова
+                if lvl > threshold:
+                    talking, speech = True, list(pre)
+                elif timeout and time.time() - start > timeout:
+                    return b""
+                continue
+            speech.append(chunk)
+            silent = silent + 0.1 if lvl <= threshold else 0.0
+            if silent >= SILENCE_END or len(speech) * 0.1 >= MAX_PHRASE:
+                return b"".join(speech)
+
+
+def _google(audio: bytes) -> str:
+    if sr is None:
+        raise RuntimeError("SpeechRecognition не установлен")
+    data = sr.AudioData(audio, SAMPLE_RATE, 2)
     try:
-        with sd.RawInputStream(samplerate=samplerate, blocksize=8000, device=None,
-                               dtype="int16", channels=1, callback=_callback):
-            while True:
-                try:
-                    data = q.get(timeout=0.5)
-                except queue.Empty:
-                    data = None
-                if data and rec.AcceptWaveform(data):
-                    text = json.loads(rec.Result()).get("text", "").strip()
-                    if text:
-                        return text
-                if timeout and time.time() - start > timeout:
-                    return json.loads(rec.FinalResult()).get("text", "").strip()
+        return sr.Recognizer().recognize_google(data, language=LANGUAGE).strip()
+    except sr.UnknownValueError:
+        return ""                                  # Google не разобрал слов — это не ошибка
+
+
+def _vosk(audio: bytes) -> str:
+    global _vosk_model
+    if vosk is None:
+        raise RuntimeError("Vosk не установлен")
+    if _vosk_model is None:
+        _vosk_model = vosk.Model(MODEL_PATH)
+    rec = vosk.KaldiRecognizer(_vosk_model, SAMPLE_RATE)
+    rec.AcceptWaveform(audio)
+    return json.loads(rec.FinalResult()).get("text", "").strip()
+
+
+def listen(timeout: float | None = None) -> str:
+    """Слушает микрофон и возвращает одну распознанную фразу ('' — ничего не услышал).
+
+    timeout — сколько секунд ждать начала речи (None — ждать сколько угодно).
+    """
+    try:
+        audio = _record(timeout)
     except KeyboardInterrupt:
         return ""
     except Exception as e:
         print(f"[Ошибка микрофона: {e}]")
+        time.sleep(1)
+        return ""
+    if not audio:
+        return ""
+
+    try:
+        text = _google(audio)
+        if not text:
+            print("[Не разобрал слов, повторите]")
+        return text
+    except Exception as e:
+        print(f"[Google недоступен ({e}), распознаю офлайн]")
+    try:
+        return _vosk(audio)
+    except Exception as e:
+        print(f"[Ошибка распознавания: {e}]")
         return ""

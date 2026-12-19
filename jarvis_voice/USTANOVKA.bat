@@ -49,7 +49,7 @@ copy /y "%X%\tools\*.py" "%J%\tools\" >nul
 rmdir /s /q "%X%"
 
 echo [4/4] Устанавливаю красивый голос (нужен интернет)...
-"%J%\.venv\Scripts\python.exe" -m pip install -q edge-tts gTTS
+"%J%\.venv\Scripts\python.exe" -m pip install -q edge-tts gTTS SpeechRecognition
 
 echo.
 echo ГОТОВО! Сейчас Джарвис поздоровается новым голосом...
