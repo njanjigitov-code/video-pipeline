@@ -18,8 +18,8 @@ SAMPLE_RATE = 16000
 BLOCK = 1600              # 0,1 секунды звука
 SILENCE_END = 1.0         # сколько секунд тишины = конец фразы
 MAX_PHRASE = 20           # максимальная длина фразы, секунд
-MIN_LEVEL = 300           # минимальная громкость речи (чем меньше, тем чувствительнее)
-SHOW_LEVEL = False        # True — показывать громкость микрофона (для настройки)
+MIN_LEVEL = 120           # минимальная громкость речи (чем меньше, тем чувствительнее)
+SHOW_LEVEL = True         # показывать громкость микрофона (False — скрыть)
 
 try:
     import speech_recognition as sr
@@ -34,6 +34,7 @@ except ImportError:
 
 q = queue.Queue()
 _vosk_model = None
+_mic_shown = False
 
 
 def _callback(indata, frames, time_info, status):
@@ -49,14 +50,21 @@ def _level(chunk: bytes) -> float:
 
 def _record(timeout):
     """Записывает одну фразу. Возвращает байты звука (16 кГц, 16 бит) или b''."""
+    global _mic_shown
     while not q.empty():
         q.get_nowait()
+    if not _mic_shown:
+        _mic_shown = True
+        try:
+            print(f"[Микрофон: {sd.query_devices(kind='input')['name']}]")
+        except Exception:
+            pass
 
     with sd.RawInputStream(samplerate=SAMPLE_RATE, blocksize=BLOCK, dtype="int16",
                            channels=1, callback=_callback):
         # полсекунды слушаем фоновый шум, чтобы понять, что считать тишиной
         noise = [_level(q.get()) for _ in range(5)]
-        threshold = max(MIN_LEVEL, (sum(noise) / len(noise)) * 2.5)
+        threshold = max(MIN_LEVEL, (sum(noise) / len(noise)) * 2.0)
 
         print("\n[Слушаю... Говорите]")
         start = time.time()
@@ -65,7 +73,8 @@ def _record(timeout):
             chunk = q.get()
             lvl = _level(chunk)
             if SHOW_LEVEL:
-                print(f"  громкость {int(lvl):5d} / порог {int(threshold)}", end="\r")
+                bar = "#" * min(40, int(lvl / max(threshold, 1) * 10))
+                print(f"  громкость {int(lvl):5d} (порог {int(threshold)}) {bar:<40}", end="\r")
             if not talking:
                 pre = (pre + [chunk])[-3:]          # не теряем начало первого слова
                 if lvl > threshold:
@@ -76,6 +85,9 @@ def _record(timeout):
             speech.append(chunk)
             silent = silent + 0.1 if lvl <= threshold else 0.0
             if silent >= SILENCE_END or len(speech) * 0.1 >= MAX_PHRASE:
+                if SHOW_LEVEL:
+                    print(" " * 75, end="\r")
+                print("[Распознаю...]")
                 return b"".join(speech)
 
 

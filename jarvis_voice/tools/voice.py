@@ -45,24 +45,6 @@ _PS_SAPI = (
     "$s.Speak($env:JARVIS_SAY)"
 )
 
-# Проигрывание mp3 через Windows Media Player, без лишних программ.
-# Ждём, пока звук закончится (не дольше 3 минут).
-_PS_PLAY = (
-    "$w = New-Object -ComObject WMPlayer.OCX;"
-    "$w.settings.volume = 100;"
-    "$w.URL = $env:JARVIS_MP3;"
-    "$w.controls.play();"
-    "$t = 0; $started = $false;"
-    "while ($t -lt 1800) {"
-    "  Start-Sleep -Milliseconds 100; $t++;"
-    "  $st = $w.playState;"
-    "  if ($st -eq 3) { $started = $true }"
-    "  if ($started -and ($st -eq 1 -or $st -eq 8)) { break }"
-    "  if (-not $started -and $t -gt 100) { exit 2 }"
-    "};"
-    "$w.close()"
-)
-
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _lock = threading.Lock()
 
@@ -101,6 +83,8 @@ def save_audio(text: str, path: str, engine: str = ENGINE, voice: str = "") -> s
             raise RuntimeError("пустой файл")
         except Exception as e:
             errors.append(f"{eng}: {e}")
+            if eng == order[0]:
+                print(f"[Голос {eng} не сработал ({e}), пробую другой]")
     raise RuntimeError("; ".join(errors))
 
 
@@ -113,17 +97,42 @@ def _powershell(script: str, **env_vars) -> int:
     return result.returncode
 
 
+def _play_mp3(path: str) -> tuple[bool, str]:
+    """Проигрывает mp3 системным проигрывателем Windows (MCI). Ждёт конца звука."""
+    import ctypes
+    mci = ctypes.windll.winmm.mciSendStringW
+    err_text = ctypes.windll.winmm.mciGetErrorStringW
+    buf = ctypes.create_unicode_buffer(256)
+    alias = f"jarvis{threading.get_ident()}"
+
+    def cmd(c):
+        return mci(c, buf, 255, 0)
+
+    def why(code):
+        msg = ctypes.create_unicode_buffer(256)
+        err_text(code, msg, 255)
+        return msg.value or f"код {code}"
+
+    code = cmd(f'open "{path}" type mpegvideo alias {alias}')
+    if code != 0:
+        return False, why(code)
+    try:
+        code = cmd(f"play {alias} wait")
+        return code == 0, ("" if code == 0 else why(code))
+    finally:
+        cmd(f"close {alias}")
+
+
 def _speak_online(text: str) -> bool:
     """Красивый голос. True — получилось, False — нужен голос Windows."""
     fd, path = tempfile.mkstemp(suffix=".mp3", prefix="jarvis_")
     os.close(fd)
     try:
         engine = save_audio(text, path)
-        code = _powershell(_PS_PLAY, JARVIS_MP3=path)
-        if code != 0:
-            print(f"[Голос {engine} готов, но Windows Media Player не проиграл его (код {code}). "
-                  f"Говорю голосом Windows]")
-        return code == 0
+        ok, why = _play_mp3(path)
+        if not ok:
+            print(f"[Голос {engine} готов, но не проигрался: {why}. Говорю голосом Windows]")
+        return ok
     except Exception as e:
         print(f"[Онлайн-голос недоступен ({e}), говорю голосом Windows]")
         return False
