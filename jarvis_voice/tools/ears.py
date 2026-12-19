@@ -16,6 +16,7 @@ LANGUAGE = "ru-RU"
 MODEL_PATH = r"E:\JARVIS\vosk-model-small-ru-0.22"
 SAMPLE_RATE = 16000
 MIC_DEVICE = None          # номер микрофона из proverka_mikrofona.bat (None — микрофон Windows по умолчанию)
+PUSH_TO_TALK = True        # True — «нажал Enter и говори, Enter — закончить» (для шумного микрофона)
 BLOCK = 1600              # 0,1 секунды звука
 SILENCE_END = 1.0         # сколько секунд тишины = конец фразы
 MAX_PHRASE = 20           # максимальная длина фразы, секунд
@@ -130,6 +131,29 @@ def _record_vosk(timeout):
                 return b"", ""
 
 
+def _record_push(timeout):
+    """Режим «нажал и говори»: запись от Enter до Enter. Не зависит от шума."""
+    import threading
+    input("\n[Нажмите Enter и говорите. Закончили — снова Enter]")
+    stop = threading.Event()
+    threading.Thread(target=lambda: (input(), stop.set()), daemon=True).start()
+    audio = []
+    with sd.RawInputStream(samplerate=SAMPLE_RATE, blocksize=BLOCK, dtype="int16",
+                           channels=1, callback=_callback, device=MIC_DEVICE):
+        print("[Запись... говорите, в конце нажмите Enter]")
+        start = time.time()
+        while not stop.is_set() and time.time() - start < MAX_PHRASE:
+            try:
+                audio.append(q.get(timeout=0.1))
+            except queue.Empty:
+                pass
+    if not stop.is_set():
+        print(f"[Прошло {MAX_PHRASE} секунд, запись остановлена. Нажмите Enter]")
+        stop.wait()
+    print("[Распознаю...]")
+    return b"".join(audio), ""
+
+
 def _record(timeout):
     """Записывает одну фразу. Возвращает (звук, текст Vosk или '')."""
     while not q.empty():
@@ -142,6 +166,8 @@ def _record(timeout):
             print(f"[Микрофон: {info['name']}]")
         except Exception:
             pass
+    if PUSH_TO_TALK:
+        return _record_push(timeout)
     try:
         return _record_vosk(timeout)
     except Exception as e:
