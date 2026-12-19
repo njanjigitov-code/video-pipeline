@@ -16,6 +16,7 @@ from tools.windows_os import minimize_window, maximize_window, close_window
 from tools.voice import speak
 from tools.ears import listen
 from tools.voiceover import make_voiceover, TOOL as VOICEOVER_TOOL
+from tools.keyboard_tools import type_text, press_keys, TOOLS as KEYBOARD_TOOLS
 
 load_dotenv()
 console = Console()
@@ -135,6 +136,9 @@ TOOLS = [
 
     # Озвучка в файл
     VOICEOVER_TOOL,
+
+    # Клавиатура: печать текста и нажатие клавиш
+    *KEYBOARD_TOOLS,
 ]
 
 TOOL_FUNCTIONS = {
@@ -151,6 +155,8 @@ TOOL_FUNCTIONS = {
     "maximize_window": maximize_window,
     "close_window": close_window,
     "make_voiceover": make_voiceover,
+    "type_text": type_text,
+    "press_keys": press_keys,
 }
 
 def cli() -> None:
