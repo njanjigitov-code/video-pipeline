@@ -41,6 +41,21 @@ CHAT_STYLE = (
 )
 
 EXIT_WORDS = ("/exit", "/quit", "выход", "пока", "до свидания", "отбой")
+CLEAR_WORDS = ("/clear", "забудь всё", "забудь все", "очисти историю", "начнём заново", "начнем заново")
+
+
+def think_safe(brain, user):
+    """Ответ Claude. Если история разговора испортилась (ошибка 400 про tool_use /
+    tool_result), очищает её и пробует ещё раз — вместо бесконечных ошибок."""
+    try:
+        return brain.think(user)
+    except Exception as e:
+        msg = str(e)
+        if "tool_use" not in msg and "tool_result" not in msg and "400" not in msg:
+            raise
+        console.print("[dim]История разговора сбилась — очищаю и повторяю запрос.[/dim]")
+        brain.history.clear()
+        return brain.think(user)
 
 TOOLS = [
     # Базовые
@@ -124,12 +139,13 @@ def cli() -> None:
             if user.lower().strip(" .!") in EXIT_WORDS:
                 if voice_mode: speak("До связи!")
                 break
-            if user == "/clear":
+            if user.lower().strip(" .!") in CLEAR_WORDS:
                 brain.history.clear()
+                if voice_mode: speak("Хорошо, начинаем с чистого листа.")
                 console.print("[dim]История очищена.[/dim]")
                 continue
 
-            response_text = brain.think(user)
+            response_text = think_safe(brain, user)
             console.print(f"[bold cyan]JARVIS[/bold cyan] {response_text}\n")
             speak(response_text)
 
@@ -137,6 +153,7 @@ def cli() -> None:
             break
         except Exception as e:
             console.print(f"[red]Ошибка: {e}[/red]")
+            brain.history.clear()   # после сбоя история может быть битой — не тянем её дальше
             if voice_mode: speak("Что-то пошло не так. Попробуйте ещё раз.")
 
 if __name__ == "__main__":
