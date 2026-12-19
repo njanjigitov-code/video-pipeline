@@ -44,6 +44,59 @@ EXIT_WORDS = ("/exit", "/quit", "выход", "пока", "до свидания
 CLEAR_WORDS = ("/clear", "забудь всё", "забудь все", "очисти историю", "начнём заново", "начнем заново")
 
 
+COMMAND_FILE = r"E:\JARVIS\komanda.txt"
+ANSWER_FILE = r"E:\JARVIS\otvet.txt"
+
+
+def file_mode(brain):
+    """Режим «почтовый ящик»: пишете команду в komanda.txt, сохраняете (Ctrl+S) —
+    Джарвис выполняет её, говорит ответ вслух и дописывает его в otvet.txt."""
+    import os
+    import time
+    from datetime import datetime
+
+    if not os.path.exists(COMMAND_FILE):
+        open(COMMAND_FILE, "w", encoding="utf-8").close()
+    console.print(f"[bold green]Режим «почтовый ящик».[/bold green] Напишите команду в {COMMAND_FILE} и сохраните (Ctrl+S).")
+    console.print(f"[dim]Ответы — вслух и в {ANSWER_FILE}. Выход — Ctrl+C или напишите в файле «выход».[/dim]")
+    os.startfile(COMMAND_FILE)          # сразу открываем файл в Блокноте
+    speak("Жду команду в файле.")
+
+    last = os.path.getmtime(COMMAND_FILE)
+    while True:
+        time.sleep(1)
+        try:
+            mtime = os.path.getmtime(COMMAND_FILE)
+        except OSError:
+            continue
+        if mtime == last:
+            continue
+        last = mtime
+        time.sleep(0.3)                 # даём Блокноту дописать файл
+        try:
+            with open(COMMAND_FILE, encoding="utf-8-sig") as f:
+                command = f.read().strip()
+        except UnicodeDecodeError:      # файл сохранён не в UTF-8
+            with open(COMMAND_FILE, encoding="cp1251") as f:
+                command = f.read().strip()
+        if not command:
+            continue
+        if command.lower().strip(" .!") in EXIT_WORDS:
+            speak("До связи!")
+            break
+        console.print(f"\n[bold green]Команда из файла:[/bold green] {command}")
+        try:
+            answer = think_safe(brain, command)
+        except Exception as e:
+            answer = f"Ошибка: {e}"
+            brain.history.clear()
+        console.print(f"[bold cyan]JARVIS[/bold cyan] {answer}")
+        with open(ANSWER_FILE, "a", encoding="utf-8") as f:
+            f.write(f"[{datetime.now():%d.%m %H:%M}] КОМАНДА: {command}\nОТВЕТ: {answer}\n\n")
+        speak(answer)
+        console.print("[dim]Жду следующую команду в файле...[/dim]")
+
+
 def think_safe(brain, user):
     """Ответ Claude. Если история разговора испортилась (ошибка 400 про tool_use /
     tool_result), очищает её и пробует ещё раз — вместо бесконечных ошибок."""
@@ -116,7 +169,16 @@ def cli() -> None:
     # вы говорите, он отвечает вслух и снова слушает. Выход — «пока» или «выход».
     # Любой ответ, кроме «т», включает голос. Если вместо ответа сразу написали
     # просьбу (например «привет джарвис») — она станет первым сообщением.
-    mode = Prompt.ask("[bold green]Нажмите Enter, чтобы говорить голосом (или т — печатать текстом)[/bold green]", default="").strip()
+    if "--file" in sys.argv:
+        mode = "ф"
+    else:
+        mode = Prompt.ask("[bold green]Нажмите Enter, чтобы говорить голосом (т — текстом, ф — команды из файла)[/bold green]", default="").strip()
+    if mode.lower() in ("ф", "файл", "f", "file"):
+        try:
+            file_mode(brain)
+        except KeyboardInterrupt:
+            pass
+        return
     voice_mode = mode.lower() not in ("т", "текст", "t", "text")
     first_message = mode if voice_mode and mode.lower() not in ("", "г", "g", "голос", "voice") else ""
     if voice_mode:
