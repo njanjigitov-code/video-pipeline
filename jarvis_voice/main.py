@@ -1,0 +1,137 @@
+import sys
+from dotenv import load_dotenv
+from rich.console import Console
+from rich.prompt import Prompt
+
+from core.brain import Brain
+from llm.providers.claude import ClaudeProvider
+from tools.system_info import get_system_info
+from tools.computer_control import (
+    open_website, take_screenshot, type_text, analyze_screen, 
+    get_screen_size, click_mouse, scroll_mouse
+)
+from tools.files import read_file, write_file
+from tools.shell import run_command
+from tools.windows_os import minimize_window, maximize_window, close_window
+from tools.voice import speak
+from tools.ears import listen
+from tools.voiceover import make_voiceover, TOOL as VOICEOVER_TOOL
+
+load_dotenv()
+console = Console()
+
+SYSTEM_PROMPT = (
+    "Ты — J.A.R.V.I.S., продвинутый AI-ассистент с полным контролем над компьютером. "
+    "Ты умеешь выполнять команды PowerShell, управлять окнами, файлами, мышью и экраном. "
+    "Если пользователь просит запустить программу (например, калькулятор или блокнот), используй run_command (например, 'start calc'). "
+    "Если просит свернуть или закрыть окно, используй инструменты управления окнами. "
+    "Отвечай кратко, по делу."
+)
+
+# Стиль живого разговора — только для обычного режима (не для автопилота)
+CHAT_STYLE = (
+    " Ты разговариваешь с пользователем как живой собеседник, часто голосом. "
+    "Говори тепло, просто и по-человечески, на «вы». Отвечай коротко: обычно одно-три предложения, "
+    "как в разговоре, а не как в документе. Никаких списков, таблиц, звёздочек и смайликов — "
+    "твой ответ будут читать вслух. Числа и сокращения пиши так, как их произносят. "
+    "Если просьба неясна или распознана с ошибкой — коротко переспроси. "
+    "Перед рискованным действием (удаление, отправка, покупка) сначала спроси подтверждение. "
+    "Сделав дело, одной фразой скажи, что получилось, и можешь предложить следующий шаг. "
+    "Не выдумывай: если чего-то не знаешь или не смог — так и скажи."
+)
+
+EXIT_WORDS = ("/exit", "/quit", "выход", "пока", "до свидания", "отбой")
+
+TOOLS = [
+    # Базовые
+    {"name": "get_system_info", "description": "Информация о ПК", "input_schema": {"type": "object", "properties": {}, "required": []}},
+    {"name": "open_website", "description": "Открыть сайт", "input_schema": {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]}},
+    {"name": "analyze_screen", "description": "Посмотреть на экран", "input_schema": {"type": "object", "properties": {}, "required": []}},
+
+    # Файлы
+    {"name": "read_file", "description": "Прочитать файл", "input_schema": {"type": "object", "properties": {"filename": {"type": "string"}}, "required": ["filename"]}},
+    {"name": "write_file", "description": "Создать файл", "input_schema": {"type": "object", "properties": {"filename": {"type": "string"}, "content": {"type": "string"}}, "required": ["filename", "content"]}},
+
+    # Мышь и экран
+    {"name": "get_screen_size", "description": "Разрешение экрана", "input_schema": {"type": "object", "properties": {}, "required": []}},
+    {"name": "click_mouse", "description": "Клик мышью", "input_schema": {"type": "object", "properties": {"x": {"type": "integer"}, "y": {"type": "integer"}}, "required": ["x", "y"]}},
+    {"name": "scroll_mouse", "description": "Прокрутка", "input_schema": {"type": "object", "properties": {"clicks": {"type": "integer"}}, "required": ["clicks"]}},
+
+    # Система
+    {"name": "run_command", "description": "Выполнить команду в PowerShell (например, 'start notepad' или 'ipconfig')", "input_schema": {"type": "object", "properties": {"command": {"type": "string"}}, "required": ["command"]}},
+
+    # Окна
+    {"name": "minimize_window", "description": "Свернуть окно (указать часть названия)", "input_schema": {"type": "object", "properties": {"title_part": {"type": "string"}}, "required": ["title_part"]}},
+    {"name": "maximize_window", "description": "Развернуть окно", "input_schema": {"type": "object", "properties": {"title_part": {"type": "string"}}, "required": ["title_part"]}},
+    {"name": "close_window", "description": "Закрыть окно", "input_schema": {"type": "object", "properties": {"title_part": {"type": "string"}}, "required": ["title_part"]}},
+
+    # Озвучка в файл
+    VOICEOVER_TOOL,
+]
+
+TOOL_FUNCTIONS = {
+    "get_system_info": get_system_info,
+    "open_website": open_website,
+    "analyze_screen": analyze_screen,
+    "read_file": read_file,
+    "write_file": write_file,
+    "get_screen_size": get_screen_size,
+    "click_mouse": click_mouse,
+    "scroll_mouse": scroll_mouse,
+    "run_command": run_command,
+    "minimize_window": minimize_window,
+    "maximize_window": maximize_window,
+    "close_window": close_window,
+    "make_voiceover": make_voiceover,
+}
+
+def cli() -> None:
+    try:
+        llm = ClaudeProvider()
+    except RuntimeError as e:
+        console.print(f"[red]Ошибка:[/red] {e}")
+        sys.exit(1)
+
+    brain = Brain(llm=llm, system_prompt=SYSTEM_PROMPT + CHAT_STYLE, tools=TOOLS, tool_functions=TOOL_FUNCTIONS)
+
+    console.print("[bold red]J.A.R.V.I.S. v1.3 - (ПОЛНЫЙ КОНТРОЛЬ)[/bold red]")
+    console.print("[dim]Попробуйте: 'Запусти калькулятор' или 'Сверни все окна'[/dim]\n")
+
+    # Режим выбирается один раз. В голосовом режиме — живой разговор:
+    # вы говорите, он отвечает вслух и снова слушает. Выход — «пока» или «выход».
+    mode = Prompt.ask("[bold green]Режим: г — разговор голосом, т — текст[/bold green]", default="г").strip().lower()
+    voice_mode = mode in ("голос", "voice", "г", "g")
+    if voice_mode:
+        console.print("[dim]Говорите. Чтобы закончить — скажите «пока». Ctrl+C — выход.[/dim]")
+        speak("Слушаю вас.")
+
+    while True:
+        try:
+            if voice_mode:
+                user = listen()
+                if not user: continue
+                console.print(f"[bold green]Вы:[/bold green] {user}")
+            else:
+                user = Prompt.ask("[bold green]Вы[/bold green]").strip()
+
+            if not user: continue
+            if user.lower().strip(" .!") in EXIT_WORDS:
+                if voice_mode: speak("До связи!")
+                break
+            if user == "/clear":
+                brain.history.clear()
+                console.print("[dim]История очищена.[/dim]")
+                continue
+
+            response_text = brain.think(user)
+            console.print(f"[bold cyan]JARVIS[/bold cyan] {response_text}\n")
+            speak(response_text)
+
+        except KeyboardInterrupt:
+            break
+        except Exception as e:
+            console.print(f"[red]Ошибка: {e}[/red]")
+            if voice_mode: speak("Что-то пошло не так. Попробуйте ещё раз.")
+
+if __name__ == "__main__":
+    cli()
