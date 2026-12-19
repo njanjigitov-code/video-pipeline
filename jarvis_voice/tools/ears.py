@@ -16,7 +16,7 @@ LANGUAGE = "ru-RU"
 MODEL_PATH = r"E:\JARVIS\vosk-model-small-ru-0.22"
 SAMPLE_RATE = 16000
 MIC_DEVICE = None          # номер микрофона из proverka_mikrofona.bat (None — микрофон Windows по умолчанию)
-PUSH_TO_TALK = True        # True — «нажал Enter и говори, Enter — закончить» (для шумного микрофона)
+PUSH_TO_TALK = False       # False — слушает сам; True — «нажал Enter и говори, Enter — закончить»
 BLOCK = 1600              # 0,1 секунды звука
 SILENCE_END = 1.0         # сколько секунд тишины = конец фразы
 MAX_PHRASE = 20           # максимальная длина фразы, секунд
