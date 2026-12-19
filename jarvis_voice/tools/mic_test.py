@@ -19,15 +19,18 @@ def stats(data):
 
 
 def record(seconds, device):
+    import time
     need = int(seconds * RATE) * 2
     chunks = []
+
+    def cb(indata, frames, time_info, status):
+        chunks.append(bytes(indata))
+
+    # запись через callback — работает со всеми драйверами (MME, WASAPI, WDM-KS)
     with sd.RawInputStream(samplerate=RATE, blocksize=1600, dtype="int16",
-                           channels=1, device=device) as stream:
-        got = 0
-        while got < need:
-            data, _ = stream.read(1600)
-            chunks.append(bytes(data))
-            got += len(data)
+                           channels=1, device=device, callback=cb):
+        while sum(len(c) for c in chunks) < need:
+            time.sleep(0.05)
     return b"".join(chunks)[:need]
 
 
