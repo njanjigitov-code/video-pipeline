@@ -47,6 +47,9 @@ SPEED = {"idle": 0.6, "listen": 1.2, "think": 3.5, "work": 2.5, "speak": 1.8}
 
 BG = "#05080d"
 
+COMMAND_FILE = r"E:\JARVIS\komanda.txt"   # сюда пишете команду и сохраняете (Ctrl+S)
+ANSWER_FILE = r"E:\JARVIS\otvet.txt"      # сюда дописываются ответы
+
 
 def wrap_tools(funcs):
     """Оборачивает инструменты: перед вызовом — статус на экране и строка в журнале."""
@@ -211,6 +214,39 @@ class HUD:
         self.root.destroy()
 
     # ---------- рабочие потоки ----------
+    def mail_loop(self):
+        """Почтовый ящик: команда из komanda.txt выполняется, когда файл сохранён (Ctrl+S)."""
+        import os
+        if not os.path.exists(COMMAND_FILE):
+            open(COMMAND_FILE, "w", encoding="utf-8").close()
+        try:
+            last = os.path.getmtime(COMMAND_FILE)
+        except OSError:
+            last = 0
+        while self.running:
+            time.sleep(1)
+            try:
+                mtime = os.path.getmtime(COMMAND_FILE)
+            except OSError:
+                continue
+            if mtime == last:
+                continue
+            last = mtime
+            time.sleep(0.3)               # даём Блокноту дописать файл
+            try:
+                with open(COMMAND_FILE, encoding="utf-8-sig") as f:
+                    command = f.read().strip()
+            except UnicodeDecodeError:
+                with open(COMMAND_FILE, encoding="cp1251") as f:
+                    command = f.read().strip()
+            if not command:
+                continue
+            if command.lower().strip(" .!") in EXIT_WORDS:
+                self.inbox.put(command)   # «пока» в файле — выход, как и голосом
+                continue
+            self.events.put(("log", f"Команда из файла: {command[:80]}"))
+            self.inbox.put(("file", command))
+
     def ear_loop(self):
         """Слушает микрофон, только когда Джарвис свободен (чтобы не слышать самого себя)."""
         while self.running:
@@ -237,11 +273,13 @@ class HUD:
         status.set_status("Слушаю" if self.mic_on else "Готов", "listen" if self.mic_on else "idle")
         while self.running:
             try:
-                user = self.inbox.get(timeout=0.3)
+                item = self.inbox.get(timeout=0.3)
             except queue.Empty:
                 continue
+            from_file = isinstance(item, tuple)
+            user = item[1] if from_file else item
             self.idle.clear()
-            self.events.put(("you", user))
+            self.events.put(("you", ("файл: " if from_file else "") + user))
             low = user.lower().strip(" .!")
             try:
                 if low in EXIT_WORDS:
@@ -257,6 +295,12 @@ class HUD:
                     status.set_status("Думаю…", "think")
                     answer = think_safe(brain, user)
                     self.events.put(("jarvis", answer))
+                    if from_file:
+                        try:
+                            with open(ANSWER_FILE, "a", encoding="utf-8") as f:
+                                f.write(f"[{time.strftime('%d.%m %H:%M')}] КОМАНДА: {user}\nОТВЕТ: {answer}\n\n")
+                        except OSError:
+                            pass
                     speak_(answer)
             except Exception as e:
                 brain.history.clear()
@@ -281,6 +325,7 @@ class HUD:
         self.write("Говорите или пишите внизу. «Пока» — выход, «забудь всё» — очистить.", "time")
         threading.Thread(target=self.brain_loop, args=(brain,), daemon=True).start()
         threading.Thread(target=self.ear_loop, daemon=True).start()
+        threading.Thread(target=self.mail_loop, daemon=True).start()
         self.root.mainloop()
         self.running = False
 
