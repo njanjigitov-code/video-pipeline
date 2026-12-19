@@ -99,15 +99,21 @@ def cli() -> None:
 
     # Режим выбирается один раз. В голосовом режиме — живой разговор:
     # вы говорите, он отвечает вслух и снова слушает. Выход — «пока» или «выход».
-    mode = Prompt.ask("[bold green]Режим: г — разговор голосом, т — текст[/bold green]", default="г").strip().lower()
-    voice_mode = mode in ("голос", "voice", "г", "g")
+    # Любой ответ, кроме «т», включает голос. Если вместо ответа сразу написали
+    # просьбу (например «привет джарвис») — она станет первым сообщением.
+    mode = Prompt.ask("[bold green]Нажмите Enter, чтобы говорить голосом (или т — печатать текстом)[/bold green]", default="").strip()
+    voice_mode = mode.lower() not in ("т", "текст", "t", "text")
+    first_message = mode if voice_mode and mode.lower() not in ("", "г", "g", "голос", "voice") else ""
     if voice_mode:
         console.print("[dim]Говорите. Чтобы закончить — скажите «пока». Ctrl+C — выход.[/dim]")
         speak("Слушаю вас.")
 
     while True:
         try:
-            if voice_mode:
+            if first_message:
+                user, first_message = first_message, ""
+                console.print(f"[bold green]Вы:[/bold green] {user}")
+            elif voice_mode:
                 user = listen()
                 if not user: continue
                 console.print(f"[bold green]Вы:[/bold green] {user}")
