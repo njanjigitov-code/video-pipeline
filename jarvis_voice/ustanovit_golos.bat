@@ -1,8 +1,7 @@
 @echo off
-chcp 65001 >nul
 cd /d "%~dp0"
-echo Устанавливаю красивый голос (edge-tts и Google TTS)...
+echo Installing voice and hearing libraries (edge-tts, gTTS, SpeechRecognition)...
 ".venv\Scripts\python.exe" -m pip install edge-tts gTTS SpeechRecognition
 echo.
-echo Готово. Проверить голос: proverka_golosa.bat
+echo DONE. To test the voice run proverka_golosa.bat
 pause

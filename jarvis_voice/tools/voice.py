@@ -158,3 +158,8 @@ def speak(text: str, wait: bool = True) -> None:
         _run(clean)
     else:
         threading.Thread(target=_run, args=(clean,), daemon=True).start()
+
+
+if __name__ == "__main__":
+    # Проверка голоса: python -m tools.voice
+    speak("Здравствуйте! Я Джарвис. Теперь у меня новый голос. Как вам?")
